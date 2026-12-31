@@ -1,0 +1,497 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PairPods: share audio between two headphones</title>
+<meta name="description" content="A minimal, beautifully crafted Mac app for sharing audio between two headphones. Works with AirPods, AirPods Max and other Bluetooth headphones.">
+<meta name="theme-color" content="#000000">
+<!-- Link previews need full addresses: change these when the site moves. -->
+<link rel="canonical" href="https://martynaskadisa.github.io/pairpods/">
+<meta property="og:url" content="https://martynaskadisa.github.io/pairpods/">
+<meta property="og:image" content="https://martynaskadisa.github.io/pairpods/og.jpg">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="One Mac. Two headphones. The PairPods window shares audio with two AirPods Max.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="PairPods">
+<meta property="og:title" content="PairPods: One Mac. Two headphones.">
+<meta property="og:description" content="A minimal, beautifully crafted Mac app for sharing audio between two headphones.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/png" href="icon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<style>
+  * { box-sizing: border-box; margin: 0; }
+
+  html { background: #000; color-scheme: dark; }
+  /* On a computer everything fits the window. Phones may scroll. */
+  @media (min-width: 901px) and (min-height: 480px) { html { overflow: hidden; } }
+
+  body {
+    display: grid;
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    height: 100svh;
+    min-height: 480px;
+    color: #f5f5f7;
+    font: 17px/1.47 -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, "Helvetica Neue", sans-serif;
+    letter-spacing: -0.022em;
+    text-align: center;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: clamp(14px, 2.6svh, 28px) 24px 0;
+    font-weight: 600;
+  }
+  header img { width: 32px; height: 32px; }
+
+  main { position: relative; z-index: 1; padding: clamp(8px, 2svh, 32px) 24px 0; }
+
+  h1 {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", Inter, "Helvetica Neue", sans-serif;
+    font-size: clamp(38px, min(6.4vw, 9svh), 92px);
+    font-weight: 600;
+    line-height: 1.05;
+    letter-spacing: -0.035em;
+    text-wrap: balance;
+  }
+
+  main p {
+    margin: clamp(8px, 1.5svh, 16px) auto clamp(14px, 2.2svh, 26px);
+    color: #a1a1a6;
+    font-size: clamp(16px, min(1.6vw, 2.4svh), 21px);
+    line-height: 1.38;
+    text-wrap: balance;
+  }
+  main p span { display: block; }
+
+  .get { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
+  .button, .brew { padding: 11px 22px; border: 0; border-radius: 980px; font: inherit; letter-spacing: inherit; transition: background-color 0.2s; }
+  .button { background: #0071e3; color: #fff; text-decoration: none; }
+  .button:hover { background: #0077ed; }
+  .button:active { background: #006edb; }
+  .brew { display: flex; gap: 12px; align-items: center; padding: 11px 18px 11px 20px; background: #1d1d1f; color: #a1a1a6; cursor: pointer; }
+  .brew:hover { background: #29292c; }
+  .brew code { color: #f5f5f7; font: 13px/25px ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0; white-space: nowrap; }
+  .brew svg { flex: none; width: 16px; }
+  .brew .done, .brew.copied .copy { display: none; }
+  .brew.copied .done { display: inline; color: #32d74b; }
+  :is(.button, .brew, .action, footer a):focus-visible { outline: 3px solid #6bb1ff; outline-offset: 3px; }
+
+  .stage {
+    container-type: size;
+    display: grid;
+    grid-template: 100% / auto minmax(0, 1fr);
+    gap: 1cqw;
+    align-items: center;
+    width: min(100%, 1560px);
+    margin: clamp(14px, 2.4svh, 28px) auto 0;
+    padding: 0 2cqw 0 6cqw;
+  }
+  .app { width: min(100cqh * 340 / 462, 400px); aspect-ratio: 340 / 462; position: relative; }
+  .film {
+    display: block;
+    opacity: 0;
+    transition: opacity 1.2s ease;
+    --below: min(5svh, 48px); /* the reflection runs on beneath the footer */
+    justify-self: center;
+    align-self: end;
+    width: min(100%, (100cqh + var(--below)) * 16 / 9);
+    aspect-ratio: 16 / 9;
+    margin-bottom: calc(-1 * var(--below));
+    -webkit-mask-image: linear-gradient(#000 78%, transparent 98%);
+    mask-image: linear-gradient(#000 78%, transparent 98%);
+  }
+
+  .film.ready { opacity: 1; }
+
+  /* The app window, measured in the app's own points and scaled to .app. */
+  .window {
+    position: absolute;
+    width: 340px;
+    overflow: clip;
+    padding: 40px 20px 20px;
+    border-radius: 16px;
+    background: #2a2725;
+    box-shadow: inset 0 0.5px #403d3c;
+    color: #e5e4e3;
+    font-size: 13px;
+    line-height: 16px;
+    letter-spacing: 0;
+    -webkit-font-smoothing: auto;
+    transform: scale(var(--scale, 1));
+    transform-origin: 0 0;
+    user-select: none;
+  }
+  .window, .window *, .window ::before { transition: 0.5s cubic-bezier(0.25, 0.1, 0.1, 1); transition-property: none; }
+  .lights { position: absolute; top: 9px; left: 9px; display: flex; gap: 9px; }
+  .lights i { width: 14px; height: 14px; border-radius: 50%; background: #ec6765; }
+  .lights i:nth-child(2) { background: #f5c64a; }
+  .lights i:nth-child(3) { background: #4a4846; }
+
+  .pair { --apart: 62px; position: relative; height: 92px; }
+  .window:is([data-step="connecting"], [data-step="starting"], [data-step="stopping"]) .pair { --apart: 58px; }
+  .window[data-step="sharing"] .pair { --apart: 43px; }
+  .pair::before { content: ""; position: absolute; inset: 1px 35px; border-radius: 50%; background: #007aff; filter: blur(50px); opacity: 0; transition-property: opacity; }
+  .window[data-step="sharing"] .pair::before { opacity: 0.45; }
+  .drops { position: absolute; inset: -30px 0; filter: url(#liquid) drop-shadow(0 3px 9px rgb(20 8 8 / 0.16)); }
+  .drops i, .pair svg { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%) translateX(calc(var(--side) * var(--apart))); }
+  .drops i { width: 94px; height: 94px; border-radius: 50%; background: #262423; transition-property: transform, background-color; }
+  .drops i[data-phase="connected"] { background: #1e354f; }
+  .drops i[data-phase="playing"] { background: #007aff; }
+  .pair svg { width: 40px; color: #5b5957; transition-property: transform, color; }
+  .pair svg:is([data-phase="connected"], [data-phase="playing"]) { color: #fff; }
+  .pair svg[data-phase="connecting"] { animation: breathe 1s ease-in-out infinite alternate; }
+  @keyframes breathe { to { opacity: 0.6; } }
+  .first { --side: -1; }
+  .second { --side: 1; }
+
+  .bars { position: absolute; inset: 0; display: flex; gap: 2px; align-items: center; justify-content: center; opacity: 0; transform: scale(0); transition-property: opacity, transform; }
+  .window[data-step="sharing"] .bars { opacity: 1; transform: none; }
+  .bars i { width: 3px; height: var(--high); border-radius: 1.5px; background: #fff; animation: play var(--time) ease-in-out infinite alternate; }
+  @keyframes play { to { height: 4px; } }
+
+  .status { display: grid; margin: 16px 0 20px; }
+  .status div { grid-area: 1 / 1; transition-property: opacity, filter; }
+  .status div:not(.on) { opacity: 0; filter: blur(8px); }
+  .status b { display: block; margin-bottom: 4px; font-size: 17px; font-weight: 600; line-height: 20px; }
+  .status span { color: #a5a3a2; font-size: 12px; line-height: 15px; }
+
+  .list { border-radius: 16px; background: #34312f; text-align: left; }
+  .row { position: relative; }
+  .row + .row::before { content: ""; position: absolute; top: 0; left: 52px; right: 12px; height: 1px; margin-top: -0.5px; background: #4b4846; }
+  .line { display: grid; grid-template-columns: 28px 1fr 20px; gap: 12px; align-items: center; padding: 8.5px 12px 9.5px; }
+  .line > svg { justify-self: center; width: 18.5px; color: #a5a3a2; transition-property: color; }
+  .row:is([data-phase="connected"], [data-phase="playing"]) .line > svg { color: #e5e4e3; }
+  .phase { display: flex; align-items: center; margin-top: 1px; color: #a5a3a2; font-size: 11px; line-height: 14px; }
+  .phase::before { content: ""; width: 0; height: 6px; border-radius: 3px; background: #30d158; opacity: 0; transition-property: width, margin, opacity; }
+  .row:is([data-phase="connected"], [data-phase="playing"]) .phase::before { width: 6px; margin-right: 4px; opacity: 1; }
+  .mark { display: grid; place-items: center; }
+  .mark > * { grid-area: 1 / 1; transition-property: opacity; }
+  .check { width: 17px; }
+  .row[data-phase="connecting"] .check, .row:not([data-phase="connecting"]) .spinner { opacity: 0; }
+
+  .volume { display: grid; grid-template-rows: 0fr; opacity: 0; transition-property: grid-template-rows, opacity; }
+  .row:is([data-phase="connected"], [data-phase="playing"]) .volume { grid-template-rows: 1fr; opacity: 1; }
+  .volume > div { display: flex; gap: 6px; align-items: start; min-height: 0; overflow: hidden; padding: 0 10px 0 54px; }
+  .volume > div::after { content: ""; width: 0; height: 28.5px; }
+  .volume svg { flex: none; height: 11px; margin-top: 2.5px; color: #a5a3a2; }
+  .track { position: relative; flex: 1; height: 4px; margin-top: 6.5px; border-radius: 2px; background: linear-gradient(90deg, #007aff var(--level), #44413f var(--level)); }
+  .track::before { content: ""; position: absolute; top: -4.5px; left: calc(var(--level) - 9px); width: 18px; height: 13px; border-radius: 6.5px; background: #dfdedd; }
+
+  .action { position: relative; display: grid; place-items: center; width: 100%; height: 36px; margin: 16px 0 12px; padding: 0; border: 0; border-radius: 18px; background: none; font: inherit; letter-spacing: inherit; cursor: pointer; }
+  .action[aria-disabled="true"] { cursor: default; }
+  .action i.fill { position: absolute; inset: 0; border-radius: 18px; background: #007aff; filter: url(#glass); transition-property: background-color; }
+  .action span { position: relative; grid-area: 1 / 1; display: flex; gap: 8px; align-items: center; color: #fff; font-weight: 500; transition-property: opacity, color; }
+  .window:not([data-step="ready"]) .fill { background: #201e1d; }
+  .window:is([data-step="connecting"], [data-step="starting"]) .share, .window[data-step="stopping"] .stop { color: #6b6967; }
+  .stop, .window:is([data-step="sharing"], [data-step="stopping"]) .share { opacity: 0; }
+  .window:is([data-step="sharing"], [data-step="stopping"]) .stop { opacity: 1; }
+  .action .spinner { display: none; }
+  .window[data-step="starting"] .share .spinner, .window[data-step="stopping"] .stop .spinner { display: block; }
+  .pressed .action, .action:not([aria-disabled="true"]):active { transform: scale(0.97); }
+  .action { transition-property: transform !important; transition-duration: 0.2s !important; }
+  .link { color: #419cff; }
+
+  .spinner { width: 16px; height: 16px; animation: spin 0.8s steps(8) infinite; }
+  @keyframes spin { to { rotate: 1turn; } }
+
+  footer {
+    position: relative;
+    padding: 6px 24px clamp(14px, 2.6svh, 26px);
+    color: #86868b;
+    font-size: 12px;
+    letter-spacing: -0.01em;
+  }
+  footer a { color: inherit; }
+
+  header, main > * { animation: rise 1s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+  main p { animation-delay: 0.12s; }
+  main .get { animation-delay: 0.24s; }
+  @keyframes rise { from { opacity: 0; transform: translateY(14px); } }
+
+  @media (max-width: 900px) {
+    body { display: block; height: auto; }
+    main p span { display: inline; }
+    .brew { padding-inline: 16px 14px; }
+    .brew code { font-size: 12px; }
+    footer { padding-top: 20px; }
+    .stage { container-type: normal; grid-template: none / 100%; justify-items: center; gap: 0; margin-top: 12px; padding: 0; }
+    .film { order: -1; width: min(100%, 760px); margin: 0; }
+    .app { width: min(80vw, 340px); }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+  <header><img src="icon.png" alt="">PairPods</header>
+
+  <main>
+    <h1>One Mac. Two headphones.</h1>
+    <p>
+      <span>A minimal, beautifully crafted app for sharing audio between two headphones.</span>
+      <span>Works with AirPods, AirPods Max and other Bluetooth headphones.</span>
+    </p>
+    <div class="get">
+      <a class="button" href="https://github.com/martynaskadisa/pairpods/releases/latest/download/PairPods.dmg">Download for Mac</a>
+      <button class="brew" type="button" aria-label="Copy the Homebrew command">
+        <code>brew install martynaskadisa/tap/pairpods</code>
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <g class="copy"><rect x="5.5" y="5.5" width="8" height="8" rx="2"/><path d="M10.5 3.2A1.7 1.7 0 0 0 8.8 2H4.2A2.2 2.2 0 0 0 2 4.2v4.6c0 .8.5 1.4 1.2 1.7"/></g>
+          <path class="done" d="m3 8.6 3.3 3.4L13 4.6"/>
+        </svg>
+      </button>
+    </div>
+  </main>
+
+  <div class="stage" role="img" aria-label="The PairPods window connects two headphones and starts sharing. Beside it, a white and a blue pair light up, glide together and pulse to the same beat.">
+    <div class="app">
+      <div class="window">
+        <div class="lights"><i></i><i></i><i></i></div>
+        <div class="pair">
+          <div class="drops"><i class="first"></i><i class="second"></i></div>
+          <svg class="first" viewBox="-20 -20 40 41"><use href="#headphones"/></svg>
+          <svg class="second" viewBox="-20 -20 40 41"><use href="#headphones"/></svg>
+          <div class="bars">
+            <i style="--high: 8px; --time: 0.62s"></i><i style="--high: 15px; --time: 0.78s"></i><i style="--high: 11px; --time: 0.54s"></i><i style="--high: 6px; --time: 0.7s"></i>
+          </div>
+        </div>
+        <div class="status"></div>
+        <div class="list">
+          <div class="row">
+            <div class="line">
+              <svg viewBox="-20 -20 40 41"><use href="#headphones"/></svg>
+              <div>Leo’s AirPods Max<div class="phase"></div></div>
+              <div class="mark">
+                <svg class="check" viewBox="0 0 18 18"><circle cx="9" cy="9" r="9" fill="#007aff"/><path d="m5.5 9.5 2.5 3 4.4-7" fill="none" stroke="#1b2a3d" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <svg class="spinner" viewBox="-8 -8 16 16"><use href="#spokes"/></svg>
+              </div>
+            </div>
+            <div class="volume"><div>
+              <svg viewBox="0 0 8 12"><use href="#speaker"/></svg>
+              <div class="track" style="--level: 60%"></div>
+              <svg viewBox="0 0 17 12"><use href="#speaker"/><path d="M10 4.2a3 3 0 0 1 0 3.6M12 2.6a5.4 5.4 0 0 1 0 6.8M14 1a8 8 0 0 1 0 10" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
+            </div></div>
+          </div>
+          <div class="row">
+            <div class="line">
+              <svg viewBox="-20 -20 40 41"><use href="#headphones"/></svg>
+              <div>Maya’s AirPods Max<div class="phase"></div></div>
+              <div class="mark">
+                <svg class="check" viewBox="0 0 18 18"><circle cx="9" cy="9" r="9" fill="#007aff"/><path d="m5.5 9.5 2.5 3 4.4-7" fill="none" stroke="#1b2a3d" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <svg class="spinner" viewBox="-8 -8 16 16"><use href="#spokes"/></svg>
+              </div>
+            </div>
+            <div class="volume"><div>
+              <svg viewBox="0 0 8 12"><use href="#speaker"/></svg>
+              <div class="track" style="--level: 45%"></div>
+              <svg viewBox="0 0 17 12"><use href="#speaker"/><path d="M10 4.2a3 3 0 0 1 0 3.6M12 2.6a5.4 5.4 0 0 1 0 6.8M14 1a8 8 0 0 1 0 10" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
+            </div></div>
+          </div>
+        </div>
+        <button class="action" type="button">
+          <i class="fill"></i>
+          <span class="share"><svg class="spinner" viewBox="-8 -8 16 16"><use href="#spokes"/></svg>Share Audio</span>
+          <span class="stop"><svg class="spinner" viewBox="-8 -8 16 16"><use href="#spokes"/></svg>Stop Sharing</span>
+        </button>
+        <div class="link">Pair New Headphones…</div>
+      </div>
+    </div>
+    <video class="film" muted playsinline preload="auto" poster="still.jpg">
+      <source src="film-av1.mp4" type='video/mp4; codecs="av01.0.09M.10"'>
+      <source src="film.mp4" type="video/mp4">
+    </video>
+  </div>
+
+  <footer>Free and <a href="https://github.com/martynaskadisa/pairpods">open source</a>. Requires macOS 26 and a Mac with Apple silicon.</footer>
+
+  <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+    <g id="headphones" stroke="currentColor" stroke-linecap="round" fill="none">
+      <path d="M-16.3 2V-1.4A16.3 16.3 0 0 1 16.3-1.4V2" stroke-width="2.6"/>
+      <path d="M-15.2 5.2-8.8 16.7M15.2 5.2 8.8 16.7" stroke-width="5.8"/>
+      <g opacity="0.5"><path d="M-10.6 2.8-3.9 14.4M10.6 2.8 3.9 14.4" stroke-width="3.7"/><path d="M-9.9-10.4Q0-18.8 9.9-10.4 0-14.6-9.9-10.4Z" fill="currentColor" stroke="none"/></g>
+    </g>
+    <path id="speaker" fill="currentColor" d="M0 4.4Q0 3.6.8 3.6H3L6.6.7Q7.6 0 7.6 1.1v9.8q0 1.1-1 .4L3 8.4H.8Q0 8.4 0 7.6Z"/>
+    <g id="spokes" stroke="#a5a3a2" stroke-width="1.6" stroke-linecap="round">
+      <path d="M0-3.8V-6.8" transform="rotate(0)" opacity="0.25"/>
+      <path d="M0-3.8V-6.8" transform="rotate(45)" opacity="0.36"/>
+      <path d="M0-3.8V-6.8" transform="rotate(90)" opacity="0.46"/>
+      <path d="M0-3.8V-6.8" transform="rotate(135)" opacity="0.57"/>
+      <path d="M0-3.8V-6.8" transform="rotate(180)" opacity="0.68"/>
+      <path d="M0-3.8V-6.8" transform="rotate(225)" opacity="0.79"/>
+      <path d="M0-3.8V-6.8" transform="rotate(270)" opacity="0.89"/>
+      <path d="M0-3.8V-6.8" transform="rotate(315)" opacity="1.00"/>
+    </g>
+    <!-- Liquid Glass: a flat fill, and a hairline rim that catches light from the top left and the bottom right. -->
+    <filter id="glass" x="-5%" y="-10%" width="110%" height="120%" color-interpolation-filters="sRGB">
+      <feMorphology in="SourceGraphic" operator="erode" radius="0.7" result="inside"/>
+      <feComposite in="SourceGraphic" in2="inside" operator="out"/>
+      <feColorMatrix values="1 0 0 0 0.16  0 1.35 0 0 0.14  0 0 1 0 0.14  0 0 0 1 0" result="rim"/>
+      <feGaussianBlur in="SourceGraphic" stdDeviation="1.5" result="slope"/>
+      <feDiffuseLighting in="slope" surfaceScale="3" lighting-color="#fff" result="above"><feDistantLight azimuth="235" elevation="8"/></feDiffuseLighting>
+      <feDiffuseLighting in="slope" surfaceScale="3" lighting-color="#fff" result="below"><feDistantLight azimuth="55" elevation="8"/></feDiffuseLighting>
+      <feComposite in="above" in2="below" operator="arithmetic" k2="1" k3="1"/>
+      <feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  1 0 0 0 0" result="light"/>
+      <feComposite in="rim" in2="light" operator="in" result="lit"/>
+      <feMerge><feMergeNode in="SourceGraphic"/><feMergeNode in="lit"/></feMerge>
+    </filter>
+    <!-- The same, on drops that run together when they come close. -->
+    <filter id="liquid" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="7"/>
+      <feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 40 -19.5" result="drop"/>
+      <feMorphology in="drop" operator="erode" radius="0.7" result="inside"/>
+      <feComposite in="drop" in2="inside" operator="out"/>
+      <feColorMatrix values="1 0 0 0 0.16  0 1.35 0 0 0.14  0 0 1 0 0.14  0 0 0 1 0" result="rim"/>
+      <feGaussianBlur in="drop" stdDeviation="1.5" result="slope"/>
+      <feDiffuseLighting in="slope" surfaceScale="3" lighting-color="#fff" result="above"><feDistantLight azimuth="235" elevation="8"/></feDiffuseLighting>
+      <feDiffuseLighting in="slope" surfaceScale="3" lighting-color="#fff" result="below"><feDistantLight azimuth="55" elevation="8"/></feDiffuseLighting>
+      <feComposite in="above" in2="below" operator="arithmetic" k2="1" k3="1"/>
+      <feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  1 0 0 0 0" result="light"/>
+      <feComposite in="rim" in2="light" operator="in" result="lit"/>
+      <feMerge><feMergeNode in="drop"/><feMergeNode in="lit"/></feMerge>
+    </filter>
+  </svg>
+
+  <script>
+    // The film pairs the headphones, plays from LOOP to LEAVE for as long as they share, then parts them.
+    // They are at rest at LOOP, HALF and LEAVE, so it can jump between those unseen.
+    const LOOP = 3.9;
+    const HALF = 6.3;
+    const LEAVE = 8.7;
+
+    // What the app shows from each second of the film on.
+    const READY = 0;
+    const CONNECTING = 1;
+    const SHARING = 4;
+    const STOPPING = 5;
+    const steps = [
+      { from: 0, step: "ready", phases: ["off", "off"], title: "Ready to share", detail: "Both headphones will connect first." },
+      { from: 0.45, step: "connecting", phases: ["connecting", "off"], title: "Connecting", detail: "Leo’s AirPods Max" },
+      { from: 1.2, step: "connecting", phases: ["connected", "connecting"], title: "Connecting", detail: "Maya’s AirPods Max" },
+      { from: 2.2, step: "starting", phases: ["connected", "connected"], title: "Starting", detail: "Sound is moving to both headphones." },
+      { from: 3.1, step: "sharing", phases: ["playing", "playing"], title: "Sharing audio", detail: "Playing on both headphones." },
+      { from: LEAVE, step: "stopping", phases: ["connected", "connected"], title: "Stopping", detail: "Sound is going back to a single output." },
+      { from: 9.3, step: "ready", phases: ["connected", "connected"], title: "Ready to share", detail: "Both headphones are connected." },
+      { from: 10.3, step: "ready", phases: ["off", "off"], title: "Ready to share", detail: "Both headphones will connect first." },
+    ];
+    const labels = { off: "Not connected", connecting: "Connecting…", connected: "Connected", playing: "Playing" };
+
+    const film = document.querySelector(".film");
+    const app = document.querySelector(".app");
+    const appWindow = document.querySelector(".window");
+    const action = document.querySelector(".action");
+    const rows = document.querySelectorAll(".row");
+    const brew = document.querySelector(".brew");
+
+    brew.addEventListener("click", async () => {
+      await navigator.clipboard.writeText(brew.innerText.trim());
+      brew.classList.add("copied");
+      setTimeout(() => brew.classList.remove("copied"), 1600);
+    });
+
+    const texts = steps.map(({ title, detail }) => {
+      const text = document.createElement("div");
+      text.innerHTML = `<b>${title}</b><span>${detail}</span>`;
+      document.querySelector(".status").append(text);
+      return text;
+    });
+
+    new ResizeObserver(() => appWindow.style.setProperty("--scale", app.clientWidth / 340)).observe(app);
+
+    let shown;
+    const show = (index) => {
+      if (index === shown) return;
+      shown = index;
+      const { step, phases } = steps[index];
+      appWindow.dataset.step = step;
+      action.setAttribute("aria-disabled", step !== "ready" && step !== "sharing");
+      action.setAttribute("aria-label", step === "sharing" || step === "stopping" ? "Stop Sharing" : "Share Audio");
+      texts.forEach((text, i) => text.classList.toggle("on", i === index));
+      phases.forEach((phase, i) => {
+        rows[i].dataset.phase = phase;
+        rows[i].querySelector(".phase").textContent = labels[phase];
+        for (const part of appWindow.querySelectorAll(i ? ".pair .second" : ".pair .first")) part.dataset.phase = phase;
+      });
+    };
+
+    let clicked = false; // the visitor pressed Share, so the app connects at once
+    let stopAt; // where the film leaves the loop, once the visitor pressed Stop
+    let leaving = false;
+    let again = false; // Share was pressed while they were still parting
+
+    let frame;
+    const follow = () => {
+      cancelAnimationFrame(frame);
+      if (film.paused) return;
+      let t = film.currentTime;
+      if (stopAt && t >= stopAt) {
+        if (stopAt !== LEAVE) film.currentTime = t = LEAVE;
+        film.playbackRate = 1;
+        stopAt = undefined;
+        leaving = true;
+      } else if (!leaving && t >= LEAVE) {
+        film.currentTime = t = t - LEAVE + LOOP;
+      }
+      if (stopAt) show(STOPPING);
+      else if (again) show(CONNECTING);
+      else show(Math.max(clicked ? CONNECTING : READY, steps.findLastIndex(({ from }) => t >= from)));
+      appWindow.classList.toggle("pressed", !clicked && t >= 0.25 && t < 0.45);
+      frame = requestAnimationFrame(follow);
+    };
+
+    const share = () => {
+      clicked = true;
+      leaving = again = false;
+      film.playbackRate = 1;
+      film.currentTime = 0;
+      film.play();
+    };
+
+    const reveal = () => film.classList.add("ready");
+    show(READY);
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const jump = (index) => {
+        film.currentTime = index === SHARING ? LOOP : 0;
+        show(index);
+      };
+      action.addEventListener("click", () => jump(shown === SHARING ? READY : SHARING));
+      jump(SHARING);
+      reveal();
+    } else {
+      film.addEventListener("play", follow);
+      film.addEventListener("playing", reveal, { once: true });
+      film.addEventListener("ended", () => {
+        if (again) return share();
+        if (leaving) return;
+        film.currentTime = LOOP; // ran past the loop in a background tab
+        film.play();
+      });
+      action.addEventListener("click", () => {
+        const { step } = steps[shown];
+        if (step === "sharing") {
+          stopAt = [LOOP, HALF, LEAVE].find((at) => at > film.currentTime);
+          film.playbackRate = 2;
+          show(STOPPING);
+        } else if (step === "ready") {
+          if (leaving && !film.ended) {
+            again = true;
+            film.playbackRate = 2;
+          } else {
+            share();
+          }
+          show(CONNECTING);
+        }
+      });
+      film.play().catch(reveal); // refused in Low Power Mode, for instance: Share still works
+    }
+  </script>
+</body>
+</html>
