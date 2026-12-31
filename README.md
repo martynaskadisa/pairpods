@@ -27,6 +27,12 @@ Needs Xcode 26.
 ./build.sh --install  # also copies it to /Applications and opens it
 ```
 
+To build a signed and notarized `PairPods.dmg` and update the Homebrew cask, you need [uv](https://docs.astral.sh/uv/) and a paid Apple Developer team:
+
+```sh
+APPLE_TEAM_ID=… ./dmg.sh
+```
+
 ## How it works
 
 PairPods creates a Core Audio multi-output device from the two headphones and makes it the Mac's sound output. Stop Sharing removes it again.
