@@ -1,44 +1,35 @@
-import CoreAudio
 import CoreBluetooth
 import Foundation
 import Observation
 
-struct Headphones: Identifiable, Equatable {
-    let id: String  // Bluetooth address
-    let name: String
-    var isConnected: Bool
-    let output: AudioObjectID?
-    var volume: Float?
-
-    var symbol: String {
-        if name.localizedCaseInsensitiveContains("airpods max") { return "airpods.max" }
-        if name.localizedCaseInsensitiveContains("airpods pro") { return "airpods.pro" }
-        if name.localizedCaseInsensitiveContains("airpods") { return "airpods" }
-        return "headphones"
-    }
-}
-
 @MainActor @Observable
 final class Model {
-    /// What the app is busy with. Nothing else can start until it's done.
     enum Activity: Equatable {
-        case connecting(String)  // Bluetooth address
+        case connecting(address: String)
         case starting, stopping
     }
 
     private(set) var headphones: [Headphones] = []
-    private(set) var selected: [String] = []
+    private(set) var selected: [Headphones.ID] = []
     private(set) var isSharing = false
     private(set) var activity: Activity?
     private(set) var problem: String?
     private(set) var isLoaded = false
     private(set) var isBluetoothDenied = false
-    /// The headphones whose slider is being dragged; a refresh must not move it.
-    var adjusting: String?
+    var volumeDragID: Headphones.ID?
 
     private var hasChosen = false
+    private var runCount = 0
 
     var canShare: Bool { selected.count == 2 && activity == nil }
+    var isPlaying: Bool { isSharing && activity != .stopping }
+    var chosen: [Headphones] { headphones.filter { selected.contains($0.id) } }
+
+    func phase(of one: Headphones) -> Headphones.Phase {
+        if activity == .connecting(address: one.address) { return .connecting }
+        if isPlaying, selected.contains(one.id) { return one.isConnected ? .playing : .dropped }
+        return one.isConnected ? .connected : .notConnected
+    }
 
     func watch() async {
         while !Task.isCancelled {
@@ -49,7 +40,7 @@ final class Model {
         }
     }
 
-    func toggle(_ id: String) {
+    func toggle(_ id: Headphones.ID) {
         hasChosen = true
         problem = nil
         if let index = selected.firstIndex(of: id) {
@@ -61,14 +52,14 @@ final class Model {
 
     func share() async {
         await run(.starting) {
-            let chosen = self.selected
-            for one in self.headphones where chosen.contains(one.id) && !one.isConnected {
-                self.activity = .connecting(one.id)
-                try await Bluetooth.connect(one.id)
-                self.markConnected(one.id)
+            let addresses = self.selected
+            for one in self.chosen where !one.isConnected {
+                self.activity = .connecting(address: one.address)
+                try await Bluetooth.connect(one.address)
+                self.update(one.id) { $0.isConnected = true }
             }
             self.activity = .starting
-            let uids = try await self.outputUIDs(of: chosen)
+            let uids = try await self.outputUIDs(of: addresses)
             try await background { try SharedOutput.create(playingOn: uids) }
         }
     }
@@ -80,19 +71,19 @@ final class Model {
     }
 
     func setVolume(_ volume: Float, of one: Headphones) {
-        guard let output = one.output, let index = headphones.firstIndex(where: { $0.id == one.id }) else { return }
-        headphones[index].volume = volume
+        guard let output = one.output else { return }
+        update(one.id) { $0.volume = volume }
         SharedOutput.setVolume(volume, of: output)
     }
 
-    /// Nothing refreshes while sharing starts, so the first headphones would look unconnected until the second are done.
-    private func markConnected(_ id: String) {
+    private func update(_ id: Headphones.ID, _ change: (inout Headphones) -> Void) {
         guard let index = headphones.firstIndex(where: { $0.id == id }) else { return }
-        headphones[index].isConnected = true
+        change(&headphones[index])
     }
 
     private func run(_ first: Activity, _ work: () async throws -> Void) async {
         guard activity == nil else { return }
+        runCount += 1
         activity = first
         problem = nil
         do {
@@ -105,26 +96,25 @@ final class Model {
     }
 
     private func refresh() async throws {
-        let before = activity
+        let runCountBeforeReading = runCount
         let state = try await background { try SharedOutput.state() }
-        // Sharing started or stopped while this was being read, so it's out of date.
-        guard before == activity else { return }
+        guard runCount == runCountBeforeReading else { return }
 
-        let found = Bluetooth.pairedHeadphones().map { device -> Headphones in
-            let id = device.addressString ?? ""
-            let output = state.outputs.first { Self.uid($0.uid, belongsTo: id) }
-            let current = adjusting == id ? headphones.first { $0.id == id }?.volume : nil
-            return Headphones(id: id, name: device.name ?? "Unknown headphones", isConnected: device.isConnected(),
-                              output: output?.id, volume: current ?? output?.volume)
+        let found = Bluetooth.pairedHeadphones().compactMap { device -> Headphones? in
+            guard let address = device.addressString else { return nil }
+            let output = state.outputs.first { $0.uid.belongs(to: address) }
+            let dragged = volumeDragID == address ? headphones.first { $0.id == address }?.volume : nil
+            return Headphones(address: address, name: device.name ?? "Unknown headphones", isConnected: device.isConnected(),
+                              output: output?.id, volume: dragged ?? output?.volume)
         }
         .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
 
         isBluetoothDenied = [.denied, .restricted].contains(CBManager.authorization)
         if found != headphones { headphones = found }
-        isSharing = !state.members.isEmpty
+        isSharing = !state.sharing.isEmpty
         isLoaded = true
         if isSharing {
-            selected = found.map(\.id).filter { id in state.members.contains { Self.uid($0, belongsTo: id) } }
+            selected = found.filter { one in state.sharing.contains { $0.belongs(to: one.address) } }.map(\.id)
         } else if hasChosen {
             let remaining = selected.filter { id in found.contains { $0.id == id } }
             if remaining != selected { selected = remaining }
@@ -134,18 +124,14 @@ final class Model {
     }
 
     /// Headphones show up as a sound output a moment after they connect.
-    private func outputUIDs(of ids: [String]) async throws -> [String] {
+    private func outputUIDs(of addresses: [String]) async throws -> [DeviceUID] {
         for _ in 0..<20 {
             let outputs = try await background { try SharedOutput.state().outputs }
-            let uids = ids.compactMap { id in outputs.first { Self.uid($0.uid, belongsTo: id) }?.uid }
-            if uids.count == ids.count { return uids }
+            let uids = addresses.compactMap { address in outputs.first { $0.uid.belongs(to: address) }?.uid }
+            if uids.count == addresses.count { return uids }
             try await Task.sleep(for: .milliseconds(500))
         }
         throw Problem("The headphones are connected but not available for sound. Pick each one once in the Sound menu, then try again.")
-    }
-
-    private static func uid(_ uid: String, belongsTo address: String) -> Bool {
-        uid.lowercased().hasPrefix(address.lowercased())
     }
 }
 

@@ -20,21 +20,21 @@ enum Bluetooth {
     }
 }
 
-/// One connection attempt. It keeps itself alive until it succeeds, fails or times out.
 @MainActor
 private final class Connection: NSObject {
     private var continuation: CheckedContinuation<Bool, Never>?
+    private var timeout: Task<Void, Never>?
 
     init(_ continuation: CheckedContinuation<Bool, Never>) {
         self.continuation = continuation
     }
 
     func open(_ device: IOBluetoothDevice) {
-        guard device.openConnection(self) == kIOReturnSuccess else { return finish(false) }
-        Task {
+        timeout = Task {
             try? await Task.sleep(for: .seconds(20))
             finish(false)
         }
+        if device.openConnection(self) != kIOReturnSuccess { finish(false) }
     }
 
     @objc func connectionComplete(_ device: IOBluetoothDevice, status: IOReturn) {
@@ -44,5 +44,7 @@ private final class Connection: NSObject {
     private func finish(_ connected: Bool) {
         continuation?.resume(returning: connected)
         continuation = nil
+        timeout?.cancel()
+        timeout = nil
     }
 }

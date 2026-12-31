@@ -1,7 +1,11 @@
 #!/bin/sh
-# Builds PairPods.app next to this script.
-# ./build.sh --install also puts it in /Applications and starts it from there.
 set -e
+
+case "$*" in
+    ""|--install) ;;
+    *) echo "usage: $0 [--install]" >&2; exit 2 ;;
+esac
+
 cd "$(dirname "$0")"
 
 APP=PairPods.app
@@ -9,8 +13,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
 swiftc -O -target arm64-apple-macos26.0 -parse-as-library \
-    PairPods.swift ContentView.swift Model.swift Bluetooth.swift SharedOutput.swift \
-    -o "$APP/Contents/MacOS/PairPods"
+    *.swift -o "$APP/Contents/MacOS/PairPods"
 
 # The app icon is a Liquid Glass icon (edit PairPods.icon in Icon Composer); compiling it needs Xcode.
 xcrun actool PairPods.icon --compile "$APP/Contents/Resources" --app-icon PairPods --platform macosx \
@@ -41,7 +44,13 @@ codesign --force --sign "${IDENTITY:--}" "$APP"
 echo "Built $APP"
 
 if [ "$1" = "--install" ]; then
-    pkill -x PairPods && sleep 1 || true  # give it a moment to go, or open fails
+    pkill -x PairPods || true
+    tries=0
+    while pgrep -x PairPods > /dev/null; do
+        tries=$((tries + 1))
+        [ "$tries" -le 50 ] || { echo "PairPods is still running; quit it and try again." >&2; exit 1; }
+        sleep 0.1
+    done
     rm -rf "/Applications/$APP"
     ditto "$APP" "/Applications/$APP"
     open "/Applications/$APP"
